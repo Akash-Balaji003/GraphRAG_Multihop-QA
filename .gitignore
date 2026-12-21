@@ -1,0 +1,20 @@
+# Environment
+.venv/
+.env
+
+# Data and derived artifacts (regenerable)
+data/
+cache/
+qdrant_data/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# OS and logs
+.DS_Store
+*.log
