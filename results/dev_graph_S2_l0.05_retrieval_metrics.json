@@ -1,0 +1,226 @@
+{
+  "meta": {
+    "system": "graph_S2_l0.05",
+    "set": "dev",
+    "k": 10,
+    "seeds": 2,
+    "lambda": 0.05,
+    "first_stage": "dense (nomic-embed-text:v1.5, cosine)",
+    "graph": "dev_graph.pkl, one hop, both directions"
+  },
+  "ks": [
+    2,
+    5,
+    10
+  ],
+  "summary": {
+    "recall@2": {
+      "all": {
+        "mean": 0.78,
+        "ci_low": 0.72,
+        "ci_high": 0.835,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.7278481012658228,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 0.9761904761904762,
+        "n": 21
+      }
+    },
+    "all_gold@2": {
+      "all": {
+        "mean": 0.61,
+        "ci_low": 0.51,
+        "ci_high": 0.7,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.5189873417721519,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 0.9523809523809523,
+        "n": 21
+      }
+    },
+    "hit@2": {
+      "all": {
+        "mean": 0.95,
+        "ci_low": 0.9,
+        "ci_high": 0.99,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.9367088607594937,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    },
+    "precision@2": {
+      "all": {
+        "mean": 0.78,
+        "ci_low": 0.72,
+        "ci_high": 0.835,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.7278481012658228,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 0.9761904761904762,
+        "n": 21
+      }
+    },
+    "recall@5": {
+      "all": {
+        "mean": 0.925,
+        "ci_low": 0.89,
+        "ci_high": 0.955,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.9050632911392406,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    },
+    "all_gold@5": {
+      "all": {
+        "mean": 0.85,
+        "ci_low": 0.78,
+        "ci_high": 0.91,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.810126582278481,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    },
+    "hit@5": {
+      "all": {
+        "mean": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 1.0,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    },
+    "precision@5": {
+      "all": {
+        "mean": 0.37,
+        "ci_low": 0.35600000000000004,
+        "ci_high": 0.382,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.36202531645569624,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 0.4,
+        "n": 21
+      }
+    },
+    "recall@10": {
+      "all": {
+        "mean": 0.975,
+        "ci_low": 0.95,
+        "ci_high": 0.995,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.9683544303797469,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    },
+    "all_gold@10": {
+      "all": {
+        "mean": 0.95,
+        "ci_low": 0.9,
+        "ci_high": 0.99,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.9367088607594937,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    },
+    "hit@10": {
+      "all": {
+        "mean": 1.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 1.0,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    },
+    "precision@10": {
+      "all": {
+        "mean": 0.195,
+        "ci_low": 0.19,
+        "ci_high": 0.199,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.19367088607594937,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 0.2,
+        "n": 21
+      }
+    },
+    "mrr": {
+      "all": {
+        "mean": 0.9341666666666667,
+        "ci_low": 0.8925,
+        "ci_high": 0.97,
+        "n": 100
+      },
+      "bridge": {
+        "mean": 0.9166666666666667,
+        "n": 79
+      },
+      "comparison": {
+        "mean": 1.0,
+        "n": 21
+      }
+    }
+  }
+}
