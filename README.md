@@ -1,66 +1,131 @@
-# Project Log: GraphRAG for Multi-Hop QA
+# GraphRAG for Multi-Hop Question Answering
 
-Running notes for building the final README. Dev-set numbers are for development only, not for reporting.
+Does adding a knowledge graph on top of vector search help a RAG system find the right evidence for **multi-hop questions**?
 
-## Setup
+This project compares plain dense retrieval with dense retrieval re-ranked using a graph built from the documents. Everything runs locally and for free (Ollama + Qdrant).
 
-- Hardware: Apple M4 Pro, 24 GB unified memory
-- Runtime: Ollama (local). Chat/extraction model: `qwen3.5:9b` (runs on the Metal GPU, 7.6 GB). Embeddings: `nomic-embed-text:v1.5`
-- Package manager: uv. Vector DB: Qdrant (local mode, folder `qdrant_data/`)
-- Qwen3.5 may produce "thinking" output. TODO: decide how to handle it for extraction and answering. Check `num_ctx` (default shown in `ollama ps` was 4096, too small)
+![Dense vs dense + graph](results/final_dense_vs_graph.png)
 
-## Data
+## Problem
 
-- HotpotQA, distractor setting, validation split (7,405 questions), loaded from Hugging Face `hotpotqa/hotpot_qa` (parquet). The original CMU host (curtis.ml.cmu.edu) did not resolve (NXDOMAIN) on 2026-12-21
-- License: CC BY-SA 4.0
-- Sampling: one seeded shuffle (seed 42) of all validation indices. First 100 = **dev**, next 500 = **final** (no overlap). Final is untouched until the design is frozen
-- Corpus: paragraphs from the sampled questions pooled and deduplicated by title. One paragraph = one chunk (no further chunking). Records: `paragraph_id`, `title`, `paragraph`, `sentences`
-- Gold labels per question: `gold_ids` (paragraph ids), `gold_titles`, `gold_sentences`
-- Contamination caveat: the LLM may have seen HotpotQA training data. Mention under limitations
+Some questions cannot be answered from a single passage. For example:
 
-## Pipeline (files and jobs)
+> _"The director of the film X was born in which city?"_
 
-| File                | Job                                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| `dataset.py`        | sample questions, build corpus, write `data/processed/{set}_questions.json` and `{set}_corpus.json` |
-| `embed.py`          | embed `search_document: {title}. {paragraph}` -> `cache/{set}_embed_vectors.npy` + meta             |
-| `index.py`          | vectors + corpus -> Qdrant collection `{set}_nomic_title_paragraph` (cosine)                        |
-| `retrieve.py`       | embed `search_query: {question}`, top-k from Qdrant -> `results/{set}_dense_retrieval.json`         |
-| `eval_retrieval.py` | Recall@k, all-gold@k, Hit@k, Precision@k, MRR, per question type, bootstrap 95% CI                  |
+The first passage (about the film) names the director. The second passage (about the director) holds the answer. A vector search matches the question to the film passage easily, but the director passage shares few words with the question, so it often ranks too low and the answer is never found.
 
-Results format (shared by every retriever): `{"meta": {...}, "results": {question_id: {"ids": [...], "scores": [...]}}}`
+**Research question:** does using the links between passages improve retrieval of _all_ the evidence a question needs?
 
-## Design decisions
+## Dataset
 
-- Validation (not train) for evaluation: comparability with published work, less contamination, and tuning is separated from reporting
-- Title prepended to the paragraph for embedding (ablation planned: paragraph only)
-- Nomic task prefixes used (`search_document:` / `search_query:`). Ablation planned: prefixes on vs off. TODO: verify prefix strings on the model card
-- Main metric for the multi-hop claim: all-gold@k (both gold paragraphs retrieved), reported at small k (2, 5), split by bridge/comparison
+[HotpotQA](https://hotpotqa.github.io/) (distractor setting, validation split). Every question comes with 2 gold passages and 8 distractor passages.
 
-## Results so far (DEV, 100 questions, corpus about 900 paragraphs): dense baseline
+| Question type  | Meaning                                                                                       | Share of final set |
+| -------------- | --------------------------------------------------------------------------------------------- | ------------------ |
+| **Bridge**     | The second passage is reached through an intermediate entity (needs real multi-hop reasoning) | 397 of 500         |
+| **Comparison** | Both entities are named in the question (e.g. "Who is older, A or B?")                        | 103 of 500         |
 
-| metric      | overall | bridge (n=79) | comparison (n=21) |
-| ----------- | ------- | ------------- | ----------------- |
-| all_gold@2  | 0.510   | 0.380         | 1.000             |
-| all_gold@5  | 0.780   | 0.722         | 1.000             |
-| all_gold@10 | 0.920   | 0.899         | 1.000             |
-| hit@2       | 0.960   | 0.949         | 1.000             |
-| MRR         | 0.932   | 0.915         | 1.000             |
+Splits (one seeded shuffle, no overlap):
 
-Observations:
+- **Dev:** 100 questions, used for building and tuning.
+- **Final:** 500 questions, run once with frozen settings. Nothing was tuned on it.
 
-- Large gap between hit@2 (0.96) and all_gold@2 (0.51): the retriever finds one hop but often misses the other (the multi-hop problem)
-- Comparison questions are perfect (both entities are named in the question). Headroom for GraphRAG is on bridge questions at small k
-- At k=10 the baseline is nearly saturated (0.92), so compare systems at k=2 and k=5
-- The pool is small (easy). Final set is bigger and should be harder. Dev confidence intervals are wide
+## Methods
 
-## TODO
+**Dense (baseline).** Each passage (`title + text`) is embedded with `nomic-embed-text` and stored in Qdrant. The question is embedded the same way and the top-k passages by cosine similarity are returned.
 
-- [ ] Hand error analysis: bridge questions with all_gold@5 = 0 (which paragraph missed, what ranked above)
-- [ ] BM25 retriever (same results format)
-- [ ] Hybrid (BM25 + dense), reranker
-- [ ] Graph pipeline: triple extraction, entity resolution, graph build, hop expansion
-- [ ] `generate.py` + answer evaluation (EM / F1, official normalization)
-- [ ] Ablations: title on/off, prefixes on/off, hops, k, model size (4b vs 9b)
-- [ ] Final run on the `final` set with frozen settings; cost and latency per system
-- [ ] README results, error analysis, limitations; resume bullet from measured numbers only
+**Dense + graph (re-ranking).**
+
+1. An LLM (`qwen3.5:9b`, local) extracts entities and relations from every passage.
+2. A graph is built with passages as nodes. Passage A links to passage B when A mentions the entity that B is about (matched by title).
+3. At query time, dense scores are computed for all passages. The top **S = 2** passages become seeds, and every passage linked to a seed gets a bonus equal to that seed's score:
+
+```
+final_score = dense_score + λ · bonus        (λ = 0.1)
+```
+
+With λ = 0 this is exactly the dense baseline. S and λ were chosen on the dev set and then frozen.
+
+**Metric.** `all_gold@k` is the fraction of questions where **both** gold passages are in the top k. This is the multi-hop metric: finding only one of the two passages does not count.
+
+## Results
+
+Final set, 500 questions, `all_gold@k` (higher is better).
+
+|                               | k = 2     | k = 5     | k = 10    |
+| ----------------------------- | --------- | --------- | --------- |
+| **Overall**: Dense            | 0.528     | 0.770     | 0.856     |
+| **Overall**: Dense + graph    | **0.608** | **0.860** | **0.926** |
+| **Bridge**: Dense             | 0.426     | 0.710     | 0.819     |
+| **Bridge**: Dense + graph     | **0.572** | **0.829** | **0.907** |
+| **Comparison**: Dense         | **0.922** | **1.000** | 1.000     |
+| **Comparison**: Dense + graph | 0.748     | 0.981     | 1.000     |
+
+What this shows:
+
+- **Bridge questions improve at every k** (for example 0.710 to 0.829 at k = 5). This is where the graph is meant to help.
+- At k = 5, the share of questions missing at least one gold passage falls from 23.0% to 14.0%.
+- **Comparison questions get slightly worse at small k** (0.922 to 0.748 at k = 2). Both entities are already in the question, so dense search handles them well. Linked passages can push a correct one out of the top 2, and this is the cost of the method.
+- Overall MRR is slightly lower with the graph (0.941 to 0.922). The graph helps find the second passage but does not improve the ranking of the first.
+
+Notes on how far to trust this:
+
+- It is one run on 500 questions, and no significance test has been run yet, so treat small differences with caution.
+- The gain on the final set is smaller than on dev (as expected after tuning on dev).
+- Only **retrieval** is evaluated. Answer quality (EM/F1) is not measured.
+
+## How to run
+
+Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), and [Ollama](https://ollama.com/).
+
+```bash
+# 1. install dependencies
+uv sync
+
+# 2. download the local models
+ollama pull qwen3.5:9b
+ollama pull nomic-embed-text:v1.5
+```
+
+Run the pipeline (use `--set dev` for a quick test on 100 questions, `--set final` for the real run):
+
+```bash
+# data
+uv run python dataset.py --set final
+
+# dense baseline
+uv run python embed.py --set final
+uv run python index.py --set final
+uv run python retrieve.py --set final --k 10
+
+# graph
+uv run python extract_entities.py --set final     # slow: one LLM call per passage (hours)
+uv run python build_graph.py --set final
+uv run python retrieve_graph.py --set final --k 10 --seeds 2 --lams 0.1
+
+# evaluate both systems
+uv run python eval_retrieval.py --results results/final_dense_retrieval.json --set final --ks 2 5 10
+uv run python eval_retrieval.py --results results/final_graph_S2_l0.1_retrieval.json --set final --ks 2 5 10
+
+# plot
+uv run python plot_results.py \
+  --dense results/final_dense_retrieval_metrics.json \
+  --graph results/final_graph_S2_l0.1_retrieval_metrics.json \
+  --out results/final_dense_vs_graph.png
+```
+
+Entity extraction saves progress after every passage, so if it is interrupted you can run the same command again and it continues where it stopped.
+
+## Project structure
+
+| File                  | Job                                                 |
+| --------------------- | --------------------------------------------------- |
+| `dataset.py`          | Sample questions and build the passage corpus       |
+| `embed.py`            | Embed all passages                                  |
+| `index.py`            | Load vectors into Qdrant                            |
+| `retrieve.py`         | Dense top-k search                                  |
+| `extract_entities.py` | LLM entity and relation extraction                  |
+| `build_graph.py`      | Build the passage graph                             |
+| `retrieve_graph.py`   | Graph re-ranking on top of dense scores             |
+| `eval_retrieval.py`   | Compute retrieval metrics with confidence intervals |
+| `plot_results.py`     | Plot dense vs dense + graph                         |
